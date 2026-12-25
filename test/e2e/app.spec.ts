@@ -35,6 +35,7 @@ async function ready(page: Page, board: string, stop: "iterations" | "seconds", 
   await page.evaluate(async () => { (window as any).presetsForTest = (await (await fetch("/api/presets")).json()).presets; });
   if (!(await page.evaluate(() => !!localStorage.getItem("solver-setup")))) await page.locator("#random").click();
   await setSpot(page, board, stop, amount, preset);
+  problems.length = 0; // that reload cancels downloads, which Safari reports; the first smoke test covers the first load
   return problems;
 }
 
