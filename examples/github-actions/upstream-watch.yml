@@ -1,0 +1,40 @@
+# Opens an issue when upstream Riffle has commits the site does not serve. Nothing is built or deployed, and no secret
+# is needed: testing and deploying are done by hand.
+name: upstream-watch
+on:
+  schedule: [{ cron: "47 13 * * *" }]
+  workflow_dispatch:
+    inputs:
+      served: { description: "Pretend this commit is the one served (to test this workflow)", required: false }
+permissions: { issues: write }
+concurrency: { group: upstream-watch, cancel-in-progress: false }
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SERVED: ${{ inputs.served }}
+        run: |
+          set -euo pipefail
+          title="Upstream Riffle has new commits"
+          latest=$(git ls-remote https://github.com/rwt-9829/riffle refs/heads/main | cut -f1)
+          served=${SERVED:-$(curl -fsS --retry 5 --retry-all-errors https://riffle.example.com/__version/current | cut -d- -f1)}
+          [[ $latest =~ ^[0-9a-f]{40}$ && $served =~ ^[0-9a-f]{8,40}$ ]] || { echo "odd answer: latest '$latest', served '$served'"; exit 1; }
+          echo "upstream $latest, served $served"
+          if [ "${latest:0:8}" = "${served:0:8}" ]; then echo "up to date"; exit 0; fi
+          body="Upstream main is at \`$latest\`; the site serves \`${served:0:8}\`.
+
+          Changes: https://github.com/rwt-9829/riffle/compare/${served:0:8}...$latest
+
+          To test and deploy it, see docs/DEPLOY.md in riffle-web. Close this once it is live."
+          body=$(sed 's/^ *//' <<< "$body")
+          # One open issue at a time; it is brought up to date, with a comment, when upstream moves again.
+          open=$(gh issue list --state open --json number,title,body --jq "[.[] | select(.title == \"$title\")][0] // empty")
+          if [ -z "$open" ]; then gh issue create --title "$title" --body "$body"
+          elif ! grep -q "$latest" <<< "$open"; then
+            n=$(jq .number <<< "$open")
+            gh issue edit "$n" --body "$body"; gh issue comment "$n" --body "Upstream moved on to \`$latest\`."
+          else echo "already reported"; fi

@@ -33,6 +33,7 @@ if ! echo "$numpy_sha256  $wheel" | sha256sum -c --status 2>/dev/null; then
   curl -fsSL --retry 3 -o "$wheel" "https://cdn.jsdelivr.net/pyodide/v$v/full/$numpy_wheel"
   echo "$numpy_sha256  $wheel" | sha256sum -c --status || { echo "numpy's wheel does not match toolchain.lock" >&2; rm -f "$wheel"; exit 1; }
 fi
+echo "engine-$key" > build/engine
 python3 -B scripts/assemble.py "$commit" "build/engine-$key"
 node scripts/compress.mjs build/out
 echo "built $(cat build/version)"

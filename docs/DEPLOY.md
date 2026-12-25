@@ -28,7 +28,8 @@ wr r2 object put riffle-web/current --file build/version --remote    # serve it 
 ```
 
 An upgrade is the build, the upload and the last two lines. A rollback is writing an older version's name to `current`.
-No deploy either way. `examples/github-actions/` has the reference site's workflows, which do this on their own.
+No deploy either way. The reference site is upgraded by hand; `examples/github-actions/upstream-watch.yml` opens an issue
+when upstream has something new.
 
 **Check:** `crossOriginIsolated` is `true` in the console, and `engine/solve.wasm` arrives with `Content-Encoding: br`.
 If a Transform Rule or another Worker on the domain removes COOP or COEP, the solver cannot start.

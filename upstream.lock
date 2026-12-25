@@ -1,5 +1,4 @@
 # The upstream Riffle commit this site is built from (scripts/build.sh).
-# Bumped by the deployment's upstream workflow once the new commit passes the
-# native-against-WebAssembly comparison and the end-to-end tests.
+# Bumped by hand once the new commit passes the native-against-WebAssembly comparison and the end-to-end tests.
 repo=https://github.com/rwt-9829/riffle
 commit=b3df4ad00b580f3b90aa998bf8cd148f7af17c57

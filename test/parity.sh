@@ -5,16 +5,17 @@
 #   test/parity.sh [spot ...]
 set -eu
 cd "$(dirname "$0")/.."
-engine=$(ls -d "$PWD"/build/engine-*/ | head -1)
+name=$(cat build/engine)  # the one the last build used
+engine=$PWD/build/$name
 work=build/parity
 mkdir -p "$work"
-if [ ! -f "$work/native/done" ]; then
+if [ "$(cat "$work/native/done" 2>/dev/null)" != "$name" ]; then
   rm -rf "$work/native"
   cp -R build/src "$work/native"
   sh "$work/native/solver/build.sh"
   sh "$work/native/app/engine/build.sh"
   python3 -B "$work/native/app/engine/r315.py"
-  touch "$work/native/done"
+  echo "$name" > "$work/native/done"
 fi
 rm -rf "$work/wasm"
 cp -R build/src "$work/wasm"

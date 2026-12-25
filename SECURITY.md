@@ -19,5 +19,5 @@ repository, not in public issues. Problems in Riffle itself belong upstream at h
 - **Supply chain.** Upstream is pinned by commit, Pyodide by npm's integrity hash, NumPy by SHA-256, Emscripten by
   version, GitHub Actions by commit. Nothing is loaded from another origin at run time. A new version is compared with
   native Riffle and tested end to end before it is served; old versions stay in R2 for a rollback.
-- **Secrets**: the site has none. The only credential is a deployment's Cloudflare API token, kept in its private
-  repository's CI secrets.
+- **Secrets**: the site has none. The only credential is the deployer's Cloudflare API token, which stays on the
+  deployer's machine: deploys are made by hand, and no repository or CI holds it.

@@ -1,9 +1,5 @@
-# Workflows of the reference site
+# Hearing about new upstream versions
 
-For a repository of your own with your `wrangler.jsonc` and this repository as the submodule `riffle-web`. Put them in
-its `.github/workflows/`, replace `riffle.example.com`, and set the secret `CLOUDFLARE_API_TOKEN` (see
-[docs/DEPLOY.md](../../docs/DEPLOY.md) for its permissions) and the variable `CLOUDFLARE_ACCOUNT_ID`.
-
-- `deploy.yml` deploys the Worker when your config or the pinned code changes.
-- `upstream-deploy.yml` builds new upstream commits, compares them with native Riffle, tests them at `/next`, then
-  serves them.
+`upstream-watch.yml` compares upstream's main with the version your site serves once a day, and opens an issue when they
+differ. It deploys nothing and needs no secret. Put it in the `.github/workflows/` of a repository of your own and replace
+`riffle.example.com`; [docs/DEPLOY.md](../../docs/DEPLOY.md) has the upgrade.
