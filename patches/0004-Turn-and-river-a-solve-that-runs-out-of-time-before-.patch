@@ -1,0 +1,48 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jgbrwn <11037782+jgbrwn@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 17:06:55 +0000
+Subject: [PATCH] Turn and river: a solve that runs out of time before its
+ first check is still checked
+
+---
+ solver/src/nlhe/cpp/main.cpp | 9 ++++++---
+ 1 file changed, 6 insertions(+), 3 deletions(-)
+
+diff --git a/solver/src/nlhe/cpp/main.cpp b/solver/src/nlhe/cpp/main.cpp
+index 8057642..c6b6770 100644
+--- a/solver/src/nlhe/cpp/main.cpp
++++ b/solver/src/nlhe/cpp/main.cpp
+@@ -119,6 +119,7 @@ int solve(const char* path) {
+   double solve_cpu = 0;
+   auto cpu_now = [] { return double(std::clock()) / CLOCKS_PER_SEC; };
+   int done = 0;
++  bool checked = false;
+   bool warm_locked = cfg.has("warm_start_profile") && warm_lock_iters > 0;
+   for (; done < iters;) {
+     int step = std::min(every, iters - done);
+@@ -140,9 +141,11 @@ int solve(const char* path) {
+       std::printf("{\"snapshot\": %d, \"solve_s\": %.4f, \"solve_cpu_s\": %.4f}\n", done, solve_time, solve_cpu);
+       std::fflush(stdout);
+     }
+-    if (done >= minimum_budget_iterations && time_budget_s > 0.0 && secs() + dt * 0.5 >= time_budget_s) break;
++    const bool over = done >= minimum_budget_iterations && time_budget_s > 0.0 && secs() + dt * 0.5 >= time_budget_s;
++    if (over && (no_eval || checked)) break;
+     if (no_eval) continue;
+-    last = solver.evaluate();
++    last = solver.evaluate();  // at least once, however slow the machine: without it the solve is thrown away
++    checked = true;
+     std::string extra;
+     if (continuation) {
+       // Continuation error budget of the average profile (Solver::continuation_budget).
+@@ -162,7 +165,7 @@ int solve(const char* path) {
+         done, solve_time, secs(), last.expl_pct(), last.br[0], last.br[1], last.ev[0], last.ev[1], last.pot,
+         extra.c_str());
+     std::fflush(stdout);
+-    if (target > 0 && last.expl_pct() < target) break;
++    if (over || (target > 0 && last.expl_pct() < target)) break;
+   }
+   if (cfg.has("export") && snaps.empty()) solver.export_profile(cfg.at("export").str, street_only);
+   std::printf("{\"solve_cpu_s\": %.4f}\n", solve_cpu);
+-- 
+2.43.0
+

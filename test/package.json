@@ -1,0 +1,7 @@
+{
+  "name": "riffle-web-test",
+  "private": true,
+  "type": "module",
+  "license": "GPL-3.0-or-later",
+  "devDependencies": { "@playwright/test": "1.66.0" }
+}

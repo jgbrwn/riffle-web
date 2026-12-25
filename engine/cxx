@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# The compiler upstream's build scripts are given (CXX): compiles for
+# WebAssembly, and links only the programs the app runs. A program's place in
+# upstream's build tree gets a small marker file, which names the module:
+# the app checks that the file is there and hashes it.
+#   ENGINE_OUT  where the modules go
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+args=() out='' compile=
+while [ $# -gt 0 ]; do
+  case $1 in
+    -o) out=$2; shift ;;
+    -c) compile=1 ;;
+    -march=*|-mcpu=*|-fPIC|-fopenmp|-static) ;;
+    *) args+=("$1") ;;
+  esac
+  shift
+done
+flags=(-msimd128 -mrelaxed-simd -mavx2 -mfma -pthread -fopenmp -fwasm-exceptions -Wno-c++11-narrowing -include "$here/shim.h")
+
+if [ -n "$compile" ]; then
+  case ${out##*/} in
+    lrebel.o|flop_dl.o|turn_expand.o|flop_expand.o|nlhe_node.o|bucket_expand.o|flop_ev.o) : > "$out"; exit ;;  # research programs only
+  esac
+  exec em++ "${flags[@]}" "${args[@]}" -c -o "$out"
+fi
+
+full=$(cd "$(dirname "$out")" && pwd)/${out##*/}
+name=
+case $full in
+  */app-lock/nlhe/cpp/build/nlhe_solve) name=solve ;;
+  */app-lock/nlhe/fullcfr/build/fullcfr) name=exact ;;
+  */app-ev/nlhe/fullcfr/build/fullcfr) name=priced ;;
+  */menu57/nlhe/fullcfr/build/fullcfr) name=sampled ;;
+  */r315/nlhe/fullcfr/build/fullcfr) name=r315 ;;
+  */nlhe/cpp/build/nlhe_sl) name=judge ;;
+  */nlhe/cpp/build/tree_stats) name=stats ;;
+  */engine/build/equity_tool) name=equity ;;
+  */engine/build/ev_tool) name=ev ;;
+  # Same programs as the app's own copies, less its progress and locks.
+  */nlhe/cpp/build/nlhe_solve) mark=solve ;;
+  */fast30/nlhe/fullcfr/build/fullcfr) mark=exact ;;
+  *) mark=none ;;
+esac
+if [ -n "$name" ]; then
+  em++ "${flags[@]}" "${args[@]}" \
+    -sMODULARIZE=1 -sEXPORT_ES6=1 -sENVIRONMENT=web,worker,node -sINVOKE_RUN=0 -sEXIT_RUNTIME=1 -sPROXY_TO_PTHREAD \
+    -sPTHREAD_POOL_SIZE='Module["threads"]+1' -sPTHREAD_POOL_SIZE_STRICT=0 \
+    -sSTACK_SIZE=16MB -sDEFAULT_PTHREAD_STACK_SIZE=8MB -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=64MB -sMAXIMUM_MEMORY=4GB \
+    -Wno-pthreads-mem-growth -sEXPORTED_RUNTIME_METHODS=FS,callMain,ENV,HEAPU8 -sEXPORTED_FUNCTIONS=_main,_riffle_mapped_bytes \
+    -sFORCE_FILESYSTEM=1 -o "$ENGINE_OUT/$name.mjs"
+  mark="$name $(sha256sum < "$ENGINE_OUT/$name.wasm" | cut -c1-64)"
+fi
+rm -f "$out"
+echo "riffle-wasm $mark" > "$out"
+chmod +x "$out"

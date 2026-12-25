@@ -1,0 +1,477 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jgbrwn <11037782+jgbrwn@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 16:40:05 +0000
+Subject: [PATCH] Memory estimates in 64 bits, so they hold where size_t is 32
+ (WebAssembly)
+
+The size probe of a wide flop needs 13 GB; in 32 bits it wrapped to 0.2 GB,
+and the planner sent the spot to the exact tables.
+---
+ solver/src/ev63/nlhe/fullcfr/fullcfr.cpp   | 23 ++++++++++----------
+ solver/src/ev63/nlhe/fullcfr/guarded.cpp   | 23 ++++++++++----------
+ solver/src/fast30/nlhe/fullcfr/runouts.cpp | 23 ++++++++++----------
+ solver/src/menu57/nlhe/fullcfr/fullcfr.cpp | 23 ++++++++++----------
+ solver/src/menu57/nlhe/fullcfr/guarded.cpp | 23 ++++++++++----------
+ solver/src/nlhe/cpp/main.cpp               |  2 +-
+ solver/src/nlhe/cpp/tree.h                 |  2 +-
+ solver/src/r315/nlhe/fullcfr/fullcfr.cpp   | 25 +++++++++++-----------
+ 8 files changed, 75 insertions(+), 69 deletions(-)
+
+diff --git a/solver/src/ev63/nlhe/fullcfr/fullcfr.cpp b/solver/src/ev63/nlhe/fullcfr/fullcfr.cpp
+index 2f81567..e4782fd 100644
+--- a/solver/src/ev63/nlhe/fullcfr/fullcfr.cpp
++++ b/solver/src/ev63/nlhe/fullcfr/fullcfr.cpp
+@@ -1115,6 +1115,7 @@ inline Disc discounts(double t, const Opts& o, int street = 0) {
+ 
+ float* map_zero(size_t n) {
+   if (n == 0) return nullptr;
++  if (n > size_t(-1) / sizeof(float)) throw std::runtime_error("mmap failed");
+   void* p = mmap(nullptr, n * sizeof(float), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+   if (p == MAP_FAILED) throw std::runtime_error("mmap failed");
+ #ifdef MADV_HUGEPAGE
+@@ -1888,12 +1889,12 @@ struct Solver {
+     return o.half && !o.wide_average ? (rsize[p] + 1) / 2 : rsize[p];
+   }
+ 
+-  size_t storage_bytes() const {
+-    size_t b = 0;
++  uint64_t storage_bytes() const {
++    uint64_t b = 0;
+     for (int p = 0; p < 2; ++p) {
+-      b += static_cast<size_t>(o.avg_river ? 2 : 1) * 49 * G.rows[1][p] * NS * sizeof(float);
++      b += static_cast<uint64_t>(o.avg_river ? 2 : 1) * 49 * G.rows[1][p] * NS * sizeof(float);
+       b += rr_bytes(p);
+-      if (o.avg_river) b += average_words(p) * sizeof(float);
++      if (o.avg_river) b += uint64_t(average_words(p)) * sizeof(float);
+     }
+     return b;
+   }
+@@ -5045,7 +5046,7 @@ struct Solver {
+     }
+     std::fclose(f);
+   }
+-  size_t rr_bytes(int p) const { return (o.half ? (rsize[p] + 1) / 2 : rsize[p]) * sizeof(float); }
++  uint64_t rr_bytes(int p) const { return uint64_t(o.half ? (rsize[p] + 1) / 2 : rsize[p]) * sizeof(float); }
+   void regret_header(uint64_t* h) const {
+     h[0] = 0x66756c6c63667232ull;
+     h[1] = G.nd.size();
+@@ -6232,12 +6233,12 @@ struct Solver {
+     if (std::fread(hdr, sizeof(uint64_t), 6, f) != 6 || std::memcmp(hdr, want, sizeof hdr))
+       throw std::runtime_error("state file " + path + " does not match this config and these options");
+     for (size_t i = 0; i < G.nd.size(); ++i)
+-      if (SF[i]) std::fseek(f, static_cast<long>(static_cast<size_t>(G.nd[i].num_children) * NS * sizeof(float)), SEEK_CUR);
++      if (SF[i]) fseeko(f, static_cast<off_t>(static_cast<size_t>(G.nd[i].num_children) * NS * sizeof(float)), SEEK_CUR);
+     std::vector<float> bT, bR;
+     for (int p = 0; p < 2; ++p) {
+       const size_t nt = static_cast<size_t>(49) * G.rows[1][p] * NS;
+       if (p != L) {
+-        std::fseek(f, static_cast<long>((nt + rsize[p]) * sizeof(float)), SEEK_CUR);
++        fseeko(f, static_cast<off_t>((nt + rsize[p]) * sizeof(float)), SEEK_CUR);
+         continue;
+       }
+       bT.resize(nt);
+@@ -6493,12 +6494,12 @@ int main(int argc, char** argv) {
+       // Conservative even for suit copies. Every live hand
+       // occurs on 47*46 legal ordered runouts. Count both ranges before
+       // allocating, including when just one of them is wide.
+-      size_t bytes = 0;
++      uint64_t bytes = 0;
+       for (int p = 0; p < 2; ++p)
+-        bytes += sizeof(float) * ((o.avg_river ? 2 : 1) * size_t(47*46) * G.rows[2][p] * G.nlive[p] +
+-                                     2 * (size_t(49) * G.rows[1][p] * NS + size_t(G.rows[0][p]) * NS));
++        bytes += uint64_t(sizeof(float)) * ((o.avg_river ? 2 : 1) * uint64_t(47*46) * G.rows[2][p] * G.nlive[p] +
++                                     2 * (uint64_t(49) * G.rows[1][p] * NS + uint64_t(G.rows[0][p]) * NS));
+       if (flop_nodes == 2) {
+-        std::printf("{\"table_bytes\":%zu,\"nodes\":%zu}\n",bytes,G.nd.size());
++        std::printf("{\"table_bytes\":%llu,\"nodes\":%zu}\n",static_cast<unsigned long long>(bytes),G.nd.size());
+         return 0;
+       }
+       if (bytes >= 4000000000ULL)
+diff --git a/solver/src/ev63/nlhe/fullcfr/guarded.cpp b/solver/src/ev63/nlhe/fullcfr/guarded.cpp
+index 91f571c..c3f568f 100644
+--- a/solver/src/ev63/nlhe/fullcfr/guarded.cpp
++++ b/solver/src/ev63/nlhe/fullcfr/guarded.cpp
+@@ -1158,6 +1158,7 @@ inline Disc discounts(double t, const Opts& o, int street = 0) {
+ 
+ float* map_zero(size_t n) {
+   if (n == 0) return nullptr;
++  if (n > size_t(-1) / sizeof(float)) throw std::runtime_error("mmap failed");
+   void* p = mmap(nullptr, n * sizeof(float), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+   if (p == MAP_FAILED) throw std::runtime_error("mmap failed");
+ #ifdef MADV_HUGEPAGE
+@@ -1939,12 +1940,12 @@ struct Solver {
+     return o.half && !o.wide_average ? (rsize[p] + 1) / 2 : rsize[p];
+   }
+ 
+-  size_t storage_bytes() const {
+-    size_t b = 0;
++  uint64_t storage_bytes() const {
++    uint64_t b = 0;
+     for (int p = 0; p < 2; ++p) {
+-      b += static_cast<size_t>(o.avg_river ? 2 : 1) * 49 * G.rows[1][p] * NS * sizeof(float);
++      b += static_cast<uint64_t>(o.avg_river ? 2 : 1) * 49 * G.rows[1][p] * NS * sizeof(float);
+       b += rr_bytes(p);
+-      if (o.avg_river) b += average_words(p) * sizeof(float);
++      if (o.avg_river) b += uint64_t(average_words(p)) * sizeof(float);
+     }
+     return b;
+   }
+@@ -5116,7 +5117,7 @@ struct Solver {
+     }
+     std::fclose(f);
+   }
+-  size_t rr_bytes(int p) const { return (o.half ? (rsize[p] + 1) / 2 : rsize[p]) * sizeof(float); }
++  uint64_t rr_bytes(int p) const { return uint64_t(o.half ? (rsize[p] + 1) / 2 : rsize[p]) * sizeof(float); }
+   void regret_header(uint64_t* h) const {
+     h[0] = 0x66756c6c63667232ull;
+     h[1] = G.nd.size();
+@@ -6321,12 +6322,12 @@ struct Solver {
+     if (std::fread(hdr, sizeof(uint64_t), 6, f) != 6 || std::memcmp(hdr, want, sizeof hdr))
+       throw std::runtime_error("state file " + path + " does not match this config and these options");
+     for (size_t i = 0; i < G.nd.size(); ++i)
+-      if (SF[i]) std::fseek(f, static_cast<long>(static_cast<size_t>(G.nd[i].num_children) * NS * sizeof(float)), SEEK_CUR);
++      if (SF[i]) fseeko(f, static_cast<off_t>(static_cast<size_t>(G.nd[i].num_children) * NS * sizeof(float)), SEEK_CUR);
+     std::vector<float> bT, bR;
+     for (int p = 0; p < 2; ++p) {
+       const size_t nt = static_cast<size_t>(49) * G.rows[1][p] * NS;
+       if (p != L) {
+-        std::fseek(f, static_cast<long>((nt + rsize[p]) * sizeof(float)), SEEK_CUR);
++        fseeko(f, static_cast<off_t>((nt + rsize[p]) * sizeof(float)), SEEK_CUR);
+         continue;
+       }
+       bT.resize(nt);
+@@ -6582,12 +6583,12 @@ int main(int argc, char** argv) {
+       // Conservative even for suit copies. Every live hand
+       // occurs on 47*46 legal ordered runouts. Count both ranges before
+       // allocating, including when just one of them is wide.
+-      size_t bytes = 0;
++      uint64_t bytes = 0;
+       for (int p = 0; p < 2; ++p)
+-        bytes += sizeof(float) * ((o.avg_river ? 2 : 1) * size_t(47*46) * G.rows[2][p] * G.nlive[p] +
+-                                     2 * (size_t(49) * G.rows[1][p] * NS + size_t(G.rows[0][p]) * NS));
++        bytes += uint64_t(sizeof(float)) * ((o.avg_river ? 2 : 1) * uint64_t(47*46) * G.rows[2][p] * G.nlive[p] +
++                                     2 * (uint64_t(49) * G.rows[1][p] * NS + uint64_t(G.rows[0][p]) * NS));
+       if (flop_nodes == 2) {
+-        std::printf("{\"table_bytes\":%zu,\"nodes\":%zu}\n",bytes,G.nd.size());
++        std::printf("{\"table_bytes\":%llu,\"nodes\":%zu}\n",static_cast<unsigned long long>(bytes),G.nd.size());
+         return 0;
+       }
+       if (bytes >= 4000000000ULL)
+diff --git a/solver/src/fast30/nlhe/fullcfr/runouts.cpp b/solver/src/fast30/nlhe/fullcfr/runouts.cpp
+index f417a45..2a6506e 100644
+--- a/solver/src/fast30/nlhe/fullcfr/runouts.cpp
++++ b/solver/src/fast30/nlhe/fullcfr/runouts.cpp
+@@ -1154,6 +1154,7 @@ inline Disc discounts(double t, const Opts& o, int street = 0) {
+ 
+ float* map_zero(size_t n) {
+   if (n == 0) return nullptr;
++  if (n > size_t(-1) / sizeof(float)) throw std::runtime_error("mmap failed");
+   void* p = mmap(nullptr, n * sizeof(float), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+   if (p == MAP_FAILED) throw std::runtime_error("mmap failed");
+ #ifdef MADV_HUGEPAGE
+@@ -1876,12 +1877,12 @@ struct Solver {
+     return o.half && !o.wide_average ? (rsize[p] + 1) / 2 : rsize[p];
+   }
+ 
+-  size_t storage_bytes() const {
+-    size_t b = 0;
++  uint64_t storage_bytes() const {
++    uint64_t b = 0;
+     for (int p = 0; p < 2; ++p) {
+-      b += static_cast<size_t>(o.avg_river ? 2 : 1) * 49 * G.rows[1][p] * NS * sizeof(float);
++      b += static_cast<uint64_t>(o.avg_river ? 2 : 1) * 49 * G.rows[1][p] * NS * sizeof(float);
+       b += rr_bytes(p);
+-      if (o.avg_river) b += average_words(p) * sizeof(float);
++      if (o.avg_river) b += uint64_t(average_words(p)) * sizeof(float);
+     }
+     return b;
+   }
+@@ -4849,7 +4850,7 @@ struct Solver {
+     }
+     std::fclose(f);
+   }
+-  size_t rr_bytes(int p) const { return (o.half ? (rsize[p] + 1) / 2 : rsize[p]) * sizeof(float); }
++  uint64_t rr_bytes(int p) const { return uint64_t(o.half ? (rsize[p] + 1) / 2 : rsize[p]) * sizeof(float); }
+   void regret_header(uint64_t* h) const {
+     h[0] = 0x66756c6c63667232ull;
+     h[1] = G.nd.size();
+@@ -6054,12 +6055,12 @@ struct Solver {
+     if (std::fread(hdr, sizeof(uint64_t), 6, f) != 6 || std::memcmp(hdr, want, sizeof hdr))
+       throw std::runtime_error("state file " + path + " does not match this config and these options");
+     for (size_t i = 0; i < G.nd.size(); ++i)
+-      if (SF[i]) std::fseek(f, static_cast<long>(static_cast<size_t>(G.nd[i].num_children) * NS * sizeof(float)), SEEK_CUR);
++      if (SF[i]) fseeko(f, static_cast<off_t>(static_cast<size_t>(G.nd[i].num_children) * NS * sizeof(float)), SEEK_CUR);
+     std::vector<float> bT, bR;
+     for (int p = 0; p < 2; ++p) {
+       const size_t nt = static_cast<size_t>(49) * G.rows[1][p] * NS;
+       if (p != L) {
+-        std::fseek(f, static_cast<long>((nt + rsize[p]) * sizeof(float)), SEEK_CUR);
++        fseeko(f, static_cast<off_t>((nt + rsize[p]) * sizeof(float)), SEEK_CUR);
+         continue;
+       }
+       bT.resize(nt);
+@@ -6312,12 +6313,12 @@ int main(int argc, char** argv) {
+       // Conservative even for suit copies. Every live hand
+       // occurs on 47*46 legal ordered runouts. Count both ranges before
+       // allocating, including when just one of them is wide.
+-      size_t bytes = 0;
++      uint64_t bytes = 0;
+       for (int p = 0; p < 2; ++p)
+-        bytes += sizeof(float) * ((o.avg_river ? 2 : 1) * size_t(47*46) * G.rows[2][p] * G.nlive[p] +
+-                                     2 * (size_t(49) * G.rows[1][p] * NS + size_t(G.rows[0][p]) * NS));
++        bytes += uint64_t(sizeof(float)) * ((o.avg_river ? 2 : 1) * uint64_t(47*46) * G.rows[2][p] * G.nlive[p] +
++                                     2 * (uint64_t(49) * G.rows[1][p] * NS + uint64_t(G.rows[0][p]) * NS));
+       if (flop_nodes == 2) {
+-        std::printf("{\"table_bytes\":%zu,\"nodes\":%zu}\n",bytes,G.nd.size());
++        std::printf("{\"table_bytes\":%llu,\"nodes\":%zu}\n",static_cast<unsigned long long>(bytes),G.nd.size());
+         return 0;
+       }
+       if (bytes >= 4000000000ULL)
+diff --git a/solver/src/menu57/nlhe/fullcfr/fullcfr.cpp b/solver/src/menu57/nlhe/fullcfr/fullcfr.cpp
+index da250b3..2c745b6 100644
+--- a/solver/src/menu57/nlhe/fullcfr/fullcfr.cpp
++++ b/solver/src/menu57/nlhe/fullcfr/fullcfr.cpp
+@@ -1115,6 +1115,7 @@ inline Disc discounts(double t, const Opts& o, int street = 0) {
+ 
+ float* map_zero(size_t n) {
+   if (n == 0) return nullptr;
++  if (n > size_t(-1) / sizeof(float)) throw std::runtime_error("mmap failed");
+   void* p = mmap(nullptr, n * sizeof(float), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+   if (p == MAP_FAILED) throw std::runtime_error("mmap failed");
+ #ifdef MADV_HUGEPAGE
+@@ -1888,12 +1889,12 @@ struct Solver {
+     return o.half && !o.wide_average ? (rsize[p] + 1) / 2 : rsize[p];
+   }
+ 
+-  size_t storage_bytes() const {
+-    size_t b = 0;
++  uint64_t storage_bytes() const {
++    uint64_t b = 0;
+     for (int p = 0; p < 2; ++p) {
+-      b += static_cast<size_t>(o.avg_river ? 2 : 1) * 49 * G.rows[1][p] * NS * sizeof(float);
++      b += static_cast<uint64_t>(o.avg_river ? 2 : 1) * 49 * G.rows[1][p] * NS * sizeof(float);
+       b += rr_bytes(p);
+-      if (o.avg_river) b += average_words(p) * sizeof(float);
++      if (o.avg_river) b += uint64_t(average_words(p)) * sizeof(float);
+     }
+     return b;
+   }
+@@ -5014,7 +5015,7 @@ struct Solver {
+     }
+     std::fclose(f);
+   }
+-  size_t rr_bytes(int p) const { return (o.half ? (rsize[p] + 1) / 2 : rsize[p]) * sizeof(float); }
++  uint64_t rr_bytes(int p) const { return uint64_t(o.half ? (rsize[p] + 1) / 2 : rsize[p]) * sizeof(float); }
+   void regret_header(uint64_t* h) const {
+     h[0] = 0x66756c6c63667232ull;
+     h[1] = G.nd.size();
+@@ -6201,12 +6202,12 @@ struct Solver {
+     if (std::fread(hdr, sizeof(uint64_t), 6, f) != 6 || std::memcmp(hdr, want, sizeof hdr))
+       throw std::runtime_error("state file " + path + " does not match this config and these options");
+     for (size_t i = 0; i < G.nd.size(); ++i)
+-      if (SF[i]) std::fseek(f, static_cast<long>(static_cast<size_t>(G.nd[i].num_children) * NS * sizeof(float)), SEEK_CUR);
++      if (SF[i]) fseeko(f, static_cast<off_t>(static_cast<size_t>(G.nd[i].num_children) * NS * sizeof(float)), SEEK_CUR);
+     std::vector<float> bT, bR;
+     for (int p = 0; p < 2; ++p) {
+       const size_t nt = static_cast<size_t>(49) * G.rows[1][p] * NS;
+       if (p != L) {
+-        std::fseek(f, static_cast<long>((nt + rsize[p]) * sizeof(float)), SEEK_CUR);
++        fseeko(f, static_cast<off_t>((nt + rsize[p]) * sizeof(float)), SEEK_CUR);
+         continue;
+       }
+       bT.resize(nt);
+@@ -6462,12 +6463,12 @@ int main(int argc, char** argv) {
+       // Conservative even for suit copies. Every live hand
+       // occurs on 47*46 legal ordered runouts. Count both ranges before
+       // allocating, including when just one of them is wide.
+-      size_t bytes = 0;
++      uint64_t bytes = 0;
+       for (int p = 0; p < 2; ++p)
+-        bytes += sizeof(float) * ((o.avg_river ? 2 : 1) * size_t(47*46) * G.rows[2][p] * G.nlive[p] +
+-                                     2 * (size_t(49) * G.rows[1][p] * NS + size_t(G.rows[0][p]) * NS));
++        bytes += uint64_t(sizeof(float)) * ((o.avg_river ? 2 : 1) * uint64_t(47*46) * G.rows[2][p] * G.nlive[p] +
++                                     2 * (uint64_t(49) * G.rows[1][p] * NS + uint64_t(G.rows[0][p]) * NS));
+       if (flop_nodes == 2) {
+-        std::printf("{\"table_bytes\":%zu,\"nodes\":%zu}\n",bytes,G.nd.size());
++        std::printf("{\"table_bytes\":%llu,\"nodes\":%zu}\n",static_cast<unsigned long long>(bytes),G.nd.size());
+         return 0;
+       }
+       if (bytes >= 4000000000ULL)
+diff --git a/solver/src/menu57/nlhe/fullcfr/guarded.cpp b/solver/src/menu57/nlhe/fullcfr/guarded.cpp
+index 75e02cd..3b1f750 100644
+--- a/solver/src/menu57/nlhe/fullcfr/guarded.cpp
++++ b/solver/src/menu57/nlhe/fullcfr/guarded.cpp
+@@ -1158,6 +1158,7 @@ inline Disc discounts(double t, const Opts& o, int street = 0) {
+ 
+ float* map_zero(size_t n) {
+   if (n == 0) return nullptr;
++  if (n > size_t(-1) / sizeof(float)) throw std::runtime_error("mmap failed");
+   void* p = mmap(nullptr, n * sizeof(float), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+   if (p == MAP_FAILED) throw std::runtime_error("mmap failed");
+ #ifdef MADV_HUGEPAGE
+@@ -1939,12 +1940,12 @@ struct Solver {
+     return o.half && !o.wide_average ? (rsize[p] + 1) / 2 : rsize[p];
+   }
+ 
+-  size_t storage_bytes() const {
+-    size_t b = 0;
++  uint64_t storage_bytes() const {
++    uint64_t b = 0;
+     for (int p = 0; p < 2; ++p) {
+-      b += static_cast<size_t>(o.avg_river ? 2 : 1) * 49 * G.rows[1][p] * NS * sizeof(float);
++      b += static_cast<uint64_t>(o.avg_river ? 2 : 1) * 49 * G.rows[1][p] * NS * sizeof(float);
+       b += rr_bytes(p);
+-      if (o.avg_river) b += average_words(p) * sizeof(float);
++      if (o.avg_river) b += uint64_t(average_words(p)) * sizeof(float);
+     }
+     return b;
+   }
+@@ -5085,7 +5086,7 @@ struct Solver {
+     }
+     std::fclose(f);
+   }
+-  size_t rr_bytes(int p) const { return (o.half ? (rsize[p] + 1) / 2 : rsize[p]) * sizeof(float); }
++  uint64_t rr_bytes(int p) const { return uint64_t(o.half ? (rsize[p] + 1) / 2 : rsize[p]) * sizeof(float); }
+   void regret_header(uint64_t* h) const {
+     h[0] = 0x66756c6c63667232ull;
+     h[1] = G.nd.size();
+@@ -6290,12 +6291,12 @@ struct Solver {
+     if (std::fread(hdr, sizeof(uint64_t), 6, f) != 6 || std::memcmp(hdr, want, sizeof hdr))
+       throw std::runtime_error("state file " + path + " does not match this config and these options");
+     for (size_t i = 0; i < G.nd.size(); ++i)
+-      if (SF[i]) std::fseek(f, static_cast<long>(static_cast<size_t>(G.nd[i].num_children) * NS * sizeof(float)), SEEK_CUR);
++      if (SF[i]) fseeko(f, static_cast<off_t>(static_cast<size_t>(G.nd[i].num_children) * NS * sizeof(float)), SEEK_CUR);
+     std::vector<float> bT, bR;
+     for (int p = 0; p < 2; ++p) {
+       const size_t nt = static_cast<size_t>(49) * G.rows[1][p] * NS;
+       if (p != L) {
+-        std::fseek(f, static_cast<long>((nt + rsize[p]) * sizeof(float)), SEEK_CUR);
++        fseeko(f, static_cast<off_t>((nt + rsize[p]) * sizeof(float)), SEEK_CUR);
+         continue;
+       }
+       bT.resize(nt);
+@@ -6551,12 +6552,12 @@ int main(int argc, char** argv) {
+       // Conservative even for suit copies. Every live hand
+       // occurs on 47*46 legal ordered runouts. Count both ranges before
+       // allocating, including when just one of them is wide.
+-      size_t bytes = 0;
++      uint64_t bytes = 0;
+       for (int p = 0; p < 2; ++p)
+-        bytes += sizeof(float) * ((o.avg_river ? 2 : 1) * size_t(47*46) * G.rows[2][p] * G.nlive[p] +
+-                                     2 * (size_t(49) * G.rows[1][p] * NS + size_t(G.rows[0][p]) * NS));
++        bytes += uint64_t(sizeof(float)) * ((o.avg_river ? 2 : 1) * uint64_t(47*46) * G.rows[2][p] * G.nlive[p] +
++                                     2 * (uint64_t(49) * G.rows[1][p] * NS + uint64_t(G.rows[0][p]) * NS));
+       if (flop_nodes == 2) {
+-        std::printf("{\"table_bytes\":%zu,\"nodes\":%zu}\n",bytes,G.nd.size());
++        std::printf("{\"table_bytes\":%llu,\"nodes\":%zu}\n",static_cast<unsigned long long>(bytes),G.nd.size());
+         return 0;
+       }
+       if (bytes >= 4000000000ULL)
+diff --git a/solver/src/nlhe/cpp/main.cpp b/solver/src/nlhe/cpp/main.cpp
+index 18179df..8057642 100644
+--- a/solver/src/nlhe/cpp/main.cpp
++++ b/solver/src/nlhe/cpp/main.cpp
+@@ -64,7 +64,7 @@ int solve(const char* path) {
+       if (cfg.has("export") && !cfg.get_bool("export_street_only", false) &&
+           !cfg.has("warm_start_profile") && !cfg.has("snapshot_at") && !prm.compact && prm.algo == Algo::kDCFR)
+         return river_profile::solve(cfg, root, abs, ranges, prm, size, hands, secs);
+-      if (size.estimate + size.rows * hands * 16 >= 3500000000ULL)
++      if (size.estimate + uint64_t(size.rows) * hands * 16 >= 3500000000ULL)
+         throw std::runtime_error("river exceeds dense storage budget");
+     }
+   }
+diff --git a/solver/src/nlhe/cpp/tree.h b/solver/src/nlhe/cpp/tree.h
+index 3fb2c96..d56d05f 100644
+--- a/solver/src/nlhe/cpp/tree.h
++++ b/solver/src/nlhe/cpp/tree.h
+@@ -105,7 +105,7 @@ class Tree {
+  public:
+   Tree(const State& root, const Abstraction& abs, TreeOptions opt = {});
+   // Same legal actions as construction, retaining just the current path and its siblings.
+-  struct RiverSize { size_t rows = 0, nodes = 0, estimate = 0; };
++  struct RiverSize { size_t rows = 0, nodes = 0; uint64_t estimate = 0; };
+   static RiverSize river_size(const State& root, const Abstraction& abs);
+   const State& root() const { return root_; }
+   const Abstraction& abstraction() const { return abs_; }
+diff --git a/solver/src/r315/nlhe/fullcfr/fullcfr.cpp b/solver/src/r315/nlhe/fullcfr/fullcfr.cpp
+index f3ae54d..8aa1fbd 100644
+--- a/solver/src/r315/nlhe/fullcfr/fullcfr.cpp
++++ b/solver/src/r315/nlhe/fullcfr/fullcfr.cpp
+@@ -1200,6 +1200,7 @@ inline Disc worker_discount(Arena& ar, uint32_t t, const Opts& o, int street) {
+ 
+ float* map_zero(size_t n) {
+   if (n == 0) return nullptr;
++  if (n > size_t(-1) / sizeof(float)) throw std::runtime_error("mmap failed");
+   void* p = mmap(nullptr, n * sizeof(float), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+   if (p == MAP_FAILED) throw std::runtime_error("mmap failed");
+ #ifdef MADV_HUGEPAGE
+@@ -1962,7 +1963,7 @@ struct TurnControl81 {
+     if (o.pace_s || !o.turn_blocks.empty()) {
+       // Reserve space for the board maps, the all-in matrix, scratch
+       // buffers and policy conversion. This checks the tables only.
+-      const size_t st = size_t(49) * (G.rows[1][0] + G.rows[1][1]) * NS * sizeof(float);
++      const uint64_t st = uint64_t(49) * (G.rows[1][0] + G.rows[1][1]) * NS * sizeof(float);
+       if (storage_bytes() + st > 3300000000ULL)
+         throw std::runtime_error("large training tables, reduce the continuation");
+     }
+@@ -2160,12 +2161,12 @@ struct TurnControl81 {
+     return o.half && !o.wide_average ? (rsize[p] + 1) / 2 : rsize[p];
+   }
+ 
+-  size_t storage_bytes() const {
+-    size_t b = 0;
++  uint64_t storage_bytes() const {
++    uint64_t b = 0;
+     for (int p = 0; p < 2; ++p) {
+-      b += static_cast<size_t>(o.avg_river ? 2 : 1) * 49 * G.rows[1][p] * NS * sizeof(float);
++      b += static_cast<uint64_t>(o.avg_river ? 2 : 1) * 49 * G.rows[1][p] * NS * sizeof(float);
+       b += rr_bytes(p);
+-      if (o.avg_river) b += average_words(p) * sizeof(float);
++      if (o.avg_river) b += uint64_t(average_words(p)) * sizeof(float);
+     }
+     return b;
+   }
+@@ -13315,7 +13316,7 @@ void anchor_second(int i,int n,float d,const float* cv) {
+     }
+     std::fclose(f);
+   }
+-  size_t rr_bytes(int p) const { return (o.half ? (rsize[p] + 1) / 2 : rsize[p]) * sizeof(float); }
++  uint64_t rr_bytes(int p) const { return uint64_t(o.half ? (rsize[p] + 1) / 2 : rsize[p]) * sizeof(float); }
+   void regret_header(uint64_t* h) const {
+     h[0] = 0x66756c6c63667232ull;
+     h[1] = G.nd.size();
+@@ -14502,12 +14503,12 @@ void anchor_second(int i,int n,float d,const float* cv) {
+     if (std::fread(hdr, sizeof(uint64_t), 6, f) != 6 || std::memcmp(hdr, want, sizeof hdr))
+       throw std::runtime_error("state file " + path + " does not match this config and these options");
+     for (size_t i = 0; i < G.nd.size(); ++i)
+-      if (SF[i]) std::fseek(f, static_cast<long>(static_cast<size_t>(G.nd[i].num_children) * NS * sizeof(float)), SEEK_CUR);
++      if (SF[i]) fseeko(f, static_cast<off_t>(static_cast<size_t>(G.nd[i].num_children) * NS * sizeof(float)), SEEK_CUR);
+     std::vector<float> bT, bR;
+     for (int p = 0; p < 2; ++p) {
+       const size_t nt = static_cast<size_t>(49) * G.rows[1][p] * NS;
+       if (p != L) {
+-        std::fseek(f, static_cast<long>((nt + rsize[p]) * sizeof(float)), SEEK_CUR);
++        fseeko(f, static_cast<off_t>((nt + rsize[p]) * sizeof(float)), SEEK_CUR);
+         continue;
+       }
+       bT.resize(nt);
+@@ -14808,12 +14809,12 @@ int main(int argc, char** argv) {
+       // Conservative even for suit copies. Every live hand
+       // occurs on 47*46 legal ordered runouts. Count both ranges before
+       // allocating, including when just one of them is wide.
+-      size_t bytes = 0;
++      uint64_t bytes = 0;
+       for (int p = 0; p < 2; ++p)
+-        bytes += sizeof(float) * ((o.avg_river ? 2 : 1) * size_t(47*46) * G.rows[2][p] * G.nlive[p] +
+-                                     2 * (size_t(49) * G.rows[1][p] * NS + size_t(G.rows[0][p]) * NS));
++        bytes += uint64_t(sizeof(float)) * ((o.avg_river ? 2 : 1) * uint64_t(47*46) * G.rows[2][p] * G.nlive[p] +
++                                     2 * (uint64_t(49) * G.rows[1][p] * NS + uint64_t(G.rows[0][p]) * NS));
+       if (flop_nodes == 2) {
+-        std::printf("{\"table_bytes\":%zu,\"nodes\":%zu}\n",bytes,G.nd.size());
++        std::printf("{\"table_bytes\":%llu,\"nodes\":%zu}\n",static_cast<unsigned long long>(bytes),G.nd.size());
+         return 0;
+       }
+       if (bytes >= 4000000000ULL)
+-- 
+2.43.0
+

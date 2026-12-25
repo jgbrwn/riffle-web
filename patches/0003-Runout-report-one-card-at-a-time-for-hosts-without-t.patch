@@ -1,0 +1,43 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jgbrwn <11037782+jgbrwn@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 16:40:32 +0000
+Subject: [PATCH] Runout report: one card at a time, for hosts without threads
+
+---
+ app/server/report.py | 9 ++++++++-
+ 1 file changed, 8 insertions(+), 1 deletion(-)
+
+diff --git a/app/server/report.py b/app/server/report.py
+index fcea553..424b84f 100644
+--- a/app/server/report.py
++++ b/app/server/report.py
+@@ -39,7 +39,8 @@ def row(card, solve_id):
+                 iterations=s.method.get("iterations"))
+ 
+ 
+-def run(job, parent, path, limit):
++def steps(job, parent, path, limit):
++    """Solves the cards one by one, stopping after each so the caller can do something else."""
+     try:
+         for card in job["order"]:
+             if job["stop"]:
+@@ -56,10 +57,16 @@ def run(job, parent, path, limit):
+             job["rows"][card] = done
+             job["file"].parent.mkdir(parents=True, exist_ok=True)
+             job["file"].write_text(json.dumps(job["rows"]))
++            yield card
+     finally:
+         job["running"] = False
+ 
+ 
++def run(*args):
++    for _ in steps(*args):
++        pass
++
++
+ def report(parent, path, seconds, iterations=None, stop=False, start=True):
+     limit = solver.limit_of(seconds, iterations)
+     s = Solve(solver.directory(parent))
+-- 
+2.43.0
+

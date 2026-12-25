@@ -1,0 +1,28 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jgbrwn <11037782+jgbrwn@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 17:06:55 +0000
+Subject: [PATCH] Export: write the policy through a large buffer
+
+---
+ solver/src/nlhe/cpp/solver.cpp | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/solver/src/nlhe/cpp/solver.cpp b/solver/src/nlhe/cpp/solver.cpp
+index d1e01af..cb4b725 100644
+--- a/solver/src/nlhe/cpp/solver.cpp
++++ b/solver/src/nlhe/cpp/solver.cpp
+@@ -4148,7 +4148,10 @@ std::vector<float> Solver::average_strategy(int node, const std::vector<int>& de
+ }
+ 
+ void Solver::export_profile(const std::string& path, bool current_street_only) const {
+-  std::ofstream bin(path + ".bin", std::ios::binary);
++  std::vector<char> buffer(size_t(1) << 20);  // a turn is 160 MB in 5 kB rows
++  std::ofstream bin;
++  bin.rdbuf()->pubsetbuf(buffer.data(), static_cast<std::streamsize>(buffer.size()));
++  bin.open(path + ".bin", std::ios::binary);
+   std::ostringstream js;
+   const State& root = tree_.root();
+   js << "{\"version\": 1, \"root\": {\"street\": \"" << street_name(root.street) << "\", \"board\": \""
+-- 
+2.43.0
+

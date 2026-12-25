@@ -1,0 +1,4 @@
+/* Beside upstream's style.css: what the hosted page adds. */
+#stop-solve { position: relative; z-index: 1; }
+.about { margin: 0; padding: 16px 14px; font-size: 0.8rem; opacity: 0.75; }
+.about a { color: inherit; }

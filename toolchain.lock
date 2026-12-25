@@ -1,0 +1,8 @@
+# Exact versions of what the build downloads. Checked by SHA-256 where it is
+# not npm (npm's own lock files pin integrity).
+emsdk_version=7.0.5
+emsdk_commit=8a318c8b9a41a21936328f0fdff3498d46b7b518
+# numpy's wheel for the Pyodide in browser/package.json (its
+# pyodide-lock.json names the same hash; the build checks both).
+numpy_wheel=numpy-2.4.6-cp314-cp314-pyemscripten_2026_0_wasm32.whl
+numpy_sha256=a292c1f5d7d8a2208cd5e94fc467604c131cabcd2fc14fed6eefde121e7fabdf

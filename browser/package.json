@@ -1,0 +1,7 @@
+{
+  "name": "riffle-web-runtime",
+  "private": true,
+  "license": "GPL-3.0-or-later",
+  "description": "Pinned Python runtime for the browser build",
+  "dependencies": { "pyodide": "314.0.8" }
+}

@@ -1,0 +1,95 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jgbrwn <11037782+jgbrwn@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 16:40:32 +0000
+Subject: [PATCH] Memory limits from the environment (SOLVER_MEMORY,
+ SOLVER_LOADED)
+
+A planner probe that runs out of address space means the layout is too large,
+not that the solve failed.
+---
+ app/server/app.py    | 2 +-
+ app/server/config.py | 1 +
+ solver/plan59.py     | 7 ++++++-
+ solver/query30.py    | 2 +-
+ solver/turn31.py     | 3 ++-
+ 5 files changed, 11 insertions(+), 4 deletions(-)
+
+diff --git a/app/server/app.py b/app/server/app.py
+index e1af622..6dc2e9b 100644
+--- a/app/server/app.py
++++ b/app/server/app.py
+@@ -26,7 +26,7 @@ def loaded(solve_id):
+             return LOADED[solve_id]
+         item = Solve(solver.directory(solve_id))
+         LOADED[solve_id] = item
+-        while len(LOADED) > 12:
++        while len(LOADED) > config.KEEP_LOADED:
+             LOADED.popitem(last=False)
+         return item
+ 
+diff --git a/app/server/config.py b/app/server/config.py
+index e4553b6..cfd1df6 100644
+--- a/app/server/config.py
++++ b/app/server/config.py
+@@ -36,5 +36,6 @@ ITERATION_TIMEOUT = 6 * 3600
+ MIN_SECONDS = 0.5
+ DEFAULT_SECONDS = 9.2
+ KEEP_SOLVES = int(os.getenv("SOLVER_KEEP", "300"))
++KEEP_LOADED = int(os.getenv("SOLVER_LOADED", "12"))
+ # Fewest iterations seen to give a settled strategy: below this, frequencies can still move a lot.
+ FEW = dict(flop=200, turn=150, river=100)
+diff --git a/solver/plan59.py b/solver/plan59.py
+index ab8ece1..8435abd 100644
+--- a/solver/plan59.py
++++ b/solver/plan59.py
+@@ -82,7 +82,12 @@ def automatic(d,game,threads,seconds,steps,*,ev=False,started_at=None,source=Non
+             if not SAMPLED.is_file():raise ValueError('Build the sampled solver with sh build57.sh')
+             prior='forest' if limit>=20 and compatible(game) else None
+             for cfg,opts in layouts(game,adaptive=bool(prior)):
+-                check=estimate(cfg,threads)
++                try:
++                    check=estimate(cfg,threads)
++                except RuntimeError as e:
++                    # Address space ran out (32-bit): too large, try the next layout.
++                    if 'mmap failed' not in str(e) and 'bad_alloc' not in str(e):raise
++                    continue
+                 report['probes'].append(dict(**opts,**check))
+                 if check['bytes']>=TABLE_BUDGET:continue
+                 if not seeded(d,game,prior,threads,remaining(),limit,binary=engine or SAMPLED,**opts):
+diff --git a/solver/query30.py b/solver/query30.py
+index 6ff5bf5..4990cec 100644
+--- a/solver/query30.py
++++ b/solver/query30.py
+@@ -26,7 +26,7 @@ from run import resource, checked_game, child_game, digest, direct_result, measu
+ COMPACT = executable(FAST.with_name('compact33') / 'nlhe/fullcfr/build/fullcfr')
+ FEEDBACK = executable(FAST.with_name('feedback34') / 'nlhe/fullcfr/build/fullcfr')
+ PHASE = executable(FAST.with_name('phase35') / 'nlhe/fullcfr/build/fullcfr')
+-TABLE_BUDGET = 3_600_000_000
++TABLE_BUDGET = int(os.getenv('SOLVER_MEMORY',3_600_000_000))
+ DEFAULT_TIME = 9.2
+ 
+ 
+diff --git a/solver/turn31.py b/solver/turn31.py
+index 39165b0..666d5f9 100644
+--- a/solver/turn31.py
++++ b/solver/turn31.py
+@@ -5,6 +5,7 @@ from tempfile import TemporaryDirectory
+ from time import perf_counter
+ import json
+ import math
++import os
+ import subprocess
+ import sys
+ 
+@@ -14,7 +15,7 @@ from run import active_menu, checked_game, digest, measure, read, reference_erro
+ 
+ BIN = Path(__file__).resolve().parent/'build/turn31'
+ # Leave room for per-thread traversals, card removal, JSON and export.
+-TABLE_LIMIT = 3_300_000_000
++TABLE_LIMIT = min(3_300_000_000,int(os.getenv('SOLVER_MEMORY',3_600_000_000))*11//12)
+ 
+ 
+ def memory(game,threads=16):
+-- 
+2.43.0
+
