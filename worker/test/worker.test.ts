@@ -24,7 +24,11 @@ describe("page", () => {
     const r = await get("/");
     expect(await r.text()).toContain(`<base href="/v/${V}/">`);
     expect(r.headers.get("X-Riffle-Version")).toBe(V);
-    expect(r.headers.get("Cache-Control")).toBe("no-cache");
+    expect(r.headers.get("Cache-Control")).toBe("no-cache, no-transform");
+    const zipped = await get("/", { "Accept-Encoding": "gzip, br" });
+    expect(zipped.headers.get("Content-Encoding")).toBe("gzip");
+    const plain = await new Response(zipped.body!.pipeThrough(new DecompressionStream("gzip"))).text();
+    expect(plain).toContain("<body>app</body>");
   });
   it("is missing for an empty or odd slot", async () => {
     expect((await get("/next")).status).toBe(404);

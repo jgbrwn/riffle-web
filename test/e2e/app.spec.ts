@@ -183,6 +183,7 @@ test("two visitors see nothing of each other", async ({ browser, page }) => {
 });
 
 test("works offline after a first solve", async ({ page, context }) => {
+  test.skip(START !== "/", "only the version being served is kept for offline use");
   await ready(page, "AsKd7c2c9d", "iterations", 50, "6max-250-BTN-srp");
   await solve(page);
   await page.waitForFunction(() => !!navigator.serviceWorker.controller);

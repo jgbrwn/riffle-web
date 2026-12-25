@@ -80,20 +80,28 @@ async function page(req: Request, env: Env, slot: string): Promise<Response> {
     `<link rel="icon" href="/icons/icon.svg" type="image/svg+xml">` +
     `<link rel="apple-touch-icon" href="/icons/icon-192.png">`;
   const html = (await obj.text()).replace(/<head>/i, (tag) => tag + head);
-  // The edge compresses this one, as it is made here.
-  return new Response(req.method === "HEAD" ? null : html, {
-    headers: { "Content-Type": TYPES.html, "Cache-Control": "no-cache", "X-Riffle-Version": version },
-  });
+  // no-transform: Cloudflare must not add scripts to the page (an analytics
+  // beacon, which the CSP refuses). It then does not compress it either.
+  const headers = new Headers({ "Content-Type": TYPES.html, "Cache-Control": "no-cache, no-transform", Vary: "Accept-Encoding", "X-Riffle-Version": version });
+  if (!accepted(req).has("gzip")) return new Response(req.method === "HEAD" ? null : html, { headers });
+  headers.set("Content-Encoding", "gzip");
+  const body = req.method === "HEAD" ? null : new Blob([html]).stream().pipeThrough(new CompressionStream("gzip"));
+  return new Response(body, { headers, encodeBody: "manual" });
 }
 
 // What the browser itself accepts: Cloudflare rewrites the request's own header.
-export function encodingFor(req: Request): "br" | "gz" | "" {
+function accepted(req: Request): Set<string> {
   const cf = (req as { cf?: { clientAcceptEncoding?: string } }).cf;
   const accepts = new Set<string>();
   for (const part of (cf?.clientAcceptEncoding ?? req.headers.get("Accept-Encoding") ?? "").toLowerCase().split(",")) {
     const [name, ...params] = part.split(";").map((s) => s.trim());
     if (!params.some((p) => /^q=0(\.0*)?$/.test(p))) accepts.add(name);
   }
+  return accepts;
+}
+
+export function encodingFor(req: Request): "br" | "gz" | "" {
+  const accepts = accepted(req);
   return accepts.has("br") ? "br" : accepts.has("gzip") ? "gz" : "";
 }
 
